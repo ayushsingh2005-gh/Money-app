@@ -26,7 +26,7 @@ button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:v
 <main id="app" hidden>
 <style>.nav{display:grid;grid-template-columns:48px 1fr 48px;gap:8px;margin-bottom:12px}</style>
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><input type="month" id="month" aria-label="Month"><button id="next" aria-label="Next month">›</button></div>
-<div class="row"><button id="hide">Hide amounts</button><button id="menu">☰ Security and backup</button></div>
+<div style="display:flex;justify-content:space-between;margin-bottom:8px"><button id="hide" style="width:auto;padding:6px 12px;font-size:13px">Hide amounts</button><button id="menu" aria-label="Security and backup" style="width:auto;padding:6px 12px">☰</button></div>
 <style>body.hide #chart{filter:blur(7px)}body.hide input[type=number]{-webkit-text-security:disc}</style>
 <div class="mute" id="status" role="status"></div>
 
