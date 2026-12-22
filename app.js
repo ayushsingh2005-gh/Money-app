@@ -415,3 +415,13 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)active=Date
 setInterval(check,5000);
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register("sw.js");
+// Ask for the fingerprint as soon as the lock screen is in view; the button stays as a fallback
+let asked=false;
+async function autoFingerprint(){
+  if(asked||ready||!fpRead()||document.visibilityState!=="visible")return;
+  asked=true;
+  await $("fpopen").onclick();
+  if(!ready)$("lockerr").textContent="";
+}
+document.addEventListener("visibilitychange",autoFingerprint);
+setTimeout(autoFingerprint,300);
