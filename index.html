@@ -26,7 +26,7 @@ button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:v
 <main id="app" hidden>
 <style>.nav{display:grid;grid-template-columns:48px 1fr 48px;gap:8px;margin-bottom:12px}</style>
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><input type="month" id="month" aria-label="Month"><button id="next" aria-label="Next month">›</button></div>
-<button id="hide" style="margin-bottom:8px">Hide amounts</button>
+<div class="row"><button id="hide">Hide amounts</button><button id="menu">☰ Security and backup</button></div>
 <style>body.hide #chart{filter:blur(7px)}body.hide input[type=number]{-webkit-text-security:disc}</style>
 <div class="mute" id="status" role="status"></div>
 
@@ -91,12 +91,17 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
 <section><h2>Entries</h2><div class="row"><input id="search" type="search" placeholder="Search all months" aria-label="Search entries"><select id="ftype" aria-label="Filter by type"><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="save">Saved</option><option value="withdraw">Withdrawn</option></select></div><div id="list" class="mute">Nothing this month</div></section>
 <button id="csv">Download month as CSV</button>
 <section style="margin-top:12px"><h2>My categories</h2><form id="cform"><div class="row"><select id="ctype" aria-label="Category type"><option value="expense">Expense</option><option value="income">Income</option></select><input id="cname" placeholder="e.g. Petrol" maxlength="30" aria-label="New category" required></div><button>Add category</button></form><div id="customs" class="mute"></div></section>
+
+<style>#side{position:fixed;inset:0 0 0 auto;width:min(340px,88vw);background:var(--bg);border-left:1px solid var(--line);padding:16px;overflow-y:auto;z-index:2}#shade{position:fixed;inset:0;background:#0008;z-index:1}</style>
+<div id="shade" hidden></div>
+<aside id="side" aria-label="Menu" hidden><button id="close" style="margin-bottom:12px">✕ Close</button><div class="mute" id="sidemsg" role="status"></div>
 <section><h2>Security</h2><label class="mute">Lock after<select id="lockafter" style="margin:4px 0 10px"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></label>
 <form id="pform"><input id="pold" type="password" autocomplete="off" placeholder="Current passcode" aria-label="Current passcode" required style="margin-bottom:8px"><input id="pnew" type="password" autocomplete="off" placeholder="New passcode (6+ characters)" aria-label="New passcode" required style="margin-bottom:8px"><input id="pnew2" type="password" autocomplete="off" placeholder="Repeat new passcode" aria-label="Repeat new passcode" required style="margin-bottom:8px"><button>Change passcode</button></form><div class="mute" id="pmsg" role="status"></div></section>
 <section><h2>Fingerprint unlock</h2><button id="fpon">Turn on</button><div class="mute" id="fpmsg">Uses your phone's screen lock. Your passcode still works.</div></section>
 <section><h2>Backup</h2><button id="backup">Download encrypted backup</button>
 <div class="mute" style="margin:10px 0 6px">Restoring replaces what is in the app now.</div>
 <input id="rfile" type="file" accept=".json" aria-label="Backup file" style="margin-bottom:8px"><div class="row"><input id="rpass" type="password" autocomplete="off" placeholder="Backup passcode" aria-label="Backup passcode"><button id="restore">Restore</button></div></section>
+</aside>
 </main>
 <script src="app.js"></script>
 </body>

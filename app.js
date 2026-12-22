@@ -425,3 +425,9 @@ async function autoFingerprint(){
 }
 document.addEventListener("visibilitychange",autoFingerprint);
 setTimeout(autoFingerprint,300);
+
+// Side menu
+const openMenu=v=>{$("side").hidden=$("shade").hidden=!v;document.body.style.overflow=v?"hidden":""};
+$("menu").onclick=()=>{$("sidemsg").textContent="";openMenu(true)};
+$("close").onclick=$("shade").onclick=()=>openMenu(false);
+new MutationObserver(()=>$("sidemsg").textContent=$("status").textContent).observe($("status"),{childList:true});
