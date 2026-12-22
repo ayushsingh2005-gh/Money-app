@@ -22,7 +22,7 @@ button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:v
 </head>
 <body>
 <main id="lock"><style>[hidden]{display:none!important}</style><section><h2>Money Tracker</h2><div class="mute" id="lockmsg">Enter your passcode.</div>
-<form id="lockform"><input id="pass" type="password" autocomplete="off" aria-label="Passcode" placeholder="Passcode" required style="margin:8px 0"><input id="pass2" type="password" autocomplete="off" aria-label="Repeat passcode" placeholder="Repeat passcode" hidden style="margin-bottom:8px"><button class="pri">Open</button></form><div class="over" id="lockerr" role="alert"></div></section></main>
+<form id="lockform"><input id="pass" type="password" autocomplete="off" aria-label="Passcode" placeholder="Passcode" required style="margin:8px 0"><input id="pass2" type="password" autocomplete="off" aria-label="Repeat passcode" placeholder="Repeat passcode" hidden style="margin-bottom:8px"><button class="pri">Open</button></form><button id="fpopen" hidden style="margin-top:8px">Unlock with fingerprint</button><div class="over" id="lockerr" role="alert"></div></section></main>
 <main id="app" hidden>
 <style>.nav{display:grid;grid-template-columns:48px 1fr 48px;gap:8px;margin-bottom:12px}</style>
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><input type="month" id="month" aria-label="Month"><button id="next" aria-label="Next month">›</button></div>
@@ -33,7 +33,7 @@ button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:v
 <div class="mute">Balance this month</div><div class="big" id="bal">₹0</div>
 <div class="row"><div><div class="mute">Income</div><b id="inc">₹0</b></div><div><div class="mute">Spent</div><b id="exp">₹0</b></div></div>
 <div class="mute" id="aside"></div>
-<div class="bar"><i id="fill" style="width:0"></i></div><div class="mute" id="left">No budget set</div>
+<div class="bar"><i id="fill" style="width:0"></i></div><div class="mute" id="left">No budget set</div><div class="mute" id="daily"></div>
 <div class="row" style="margin:10px 0 0"><input id="budget" type="number" min="0" inputmode="decimal" placeholder="Monthly budget ₹" aria-label="Monthly budget"><button id="setb">Save budget</button></div>
 </section>
 
@@ -46,16 +46,21 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
 <div id="chart"></div><div class="mute" id="readout" aria-live="polite"></div>
 <details><summary class="mute">Show as table</summary><table id="table"></table></details></section>
 
-<section><h2>Spending by category</h2><div id="cats" class="mute">No expenses yet</div></section>
+<section><h2>Spending by category</h2><div id="cats" class="mute">No expenses yet</div>
+<form id="lform" style="margin-top:8px"><div class="row"><select id="lcat" aria-label="Category to limit"></select><input id="lamt" type="number" min="0" inputmode="decimal" placeholder="Limit ₹ (0 removes)" aria-label="Category limit" required></div><button>Set category limit</button></form></section>
 
 <section>
 <h2>Add entry</h2>
 <form id="form">
 <div class="row"><select id="type" aria-label="Type"><option value="expense">Expense</option><option value="income">Income</option><option value="save">Add to savings</option><option value="withdraw">Take from savings</option></select><input id="amt" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Amount ₹" required></div>
 <div class="row"><select id="cat" aria-label="Category"></select><input id="date" type="date" aria-label="Date" required></div>
+<label class="mute" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="repeat" type="checkbox" style="width:auto">Repeat every month (salary, rent)</label>
 <div class="row"><input id="note" placeholder="Note (optional)" maxlength="80"><button class="pri" id="add">Add</button></div>
+<button type="button" id="cancel" hidden>Cancel editing</button>
 </form>
 </section>
+
+<section><h2>Monthly repeats</h2><div id="repeats" class="mute">None yet</div></section>
 
 <section><h2>Credit card, EMI and bills</h2><div class="mute" id="pending"></div><div id="dues" class="mute">Nothing due this month</div>
 <form id="dform"><div class="row" style="margin-top:10px"><select id="dkind" aria-label="Kind"><option>Credit card</option><option>EMI</option><option>Bills</option></select><input id="dname" placeholder="Name (e.g. HDFC card)" maxlength="40" aria-label="Name" required></div>
@@ -64,13 +69,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
 <div class="mute">Starts from the month shown above and repeats monthly. Leave months empty if it has no end.</div></section>
 
 <section><h2>My savings</h2><div id="goals" class="mute">No savings goal yet</div>
-<form id="gform"><div class="row" style="margin-top:10px"><input id="gname" placeholder="Saving for (e.g. Bike)" maxlength="40" aria-label="Goal name" required><input id="gtarget" type="number" min="1" inputmode="decimal" placeholder="Target ₹" aria-label="Target amount" required></div><button>Create saving</button></form>
+<form id="gform"><div class="row" style="margin-top:10px"><input id="gname" placeholder="Saving for (e.g. Bike)" maxlength="40" aria-label="Goal name" required><input id="gtarget" type="number" min="1" inputmode="decimal" placeholder="Target ₹" aria-label="Target amount" required></div><label class="mute">Target month (optional)<input id="gdate" type="month" style="margin:4px 0 8px"></label><button>Create saving</button></form>
 <div class="mute">To put money in, choose “Add to savings” in Add entry.</div></section>
 
 <style>.item{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.item button{width:auto;padding:4px 10px}.plus{color:var(--acc)}</style>
-<section><h2>Entries</h2><div id="list" class="mute">Nothing this month</div></section>
+<section><h2>Year <span id="yname"></span></h2><div id="year" class="mute"></div></section>
+
+<section><h2>Entries</h2><div class="row"><input id="search" type="search" placeholder="Search all months" aria-label="Search entries"><select id="ftype" aria-label="Filter by type"><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="save">Saved</option><option value="withdraw">Withdrawn</option></select></div><div id="list" class="mute">Nothing this month</div></section>
 <button id="csv">Download month as CSV</button>
-<section style="margin-top:12px"><h2>Backup</h2><button id="backup">Download encrypted backup</button>
+<section style="margin-top:12px"><h2>Fingerprint unlock</h2><button id="fpon">Turn on</button><div class="mute" id="fpmsg">Uses your phone's screen lock. Your passcode still works.</div></section>
+<section><h2>Backup</h2><button id="backup">Download encrypted backup</button>
 <div class="mute" style="margin:10px 0 6px">Restoring replaces what is in the app now.</div>
 <input id="rfile" type="file" accept=".json" aria-label="Backup file" style="margin-bottom:8px"><div class="row"><input id="rpass" type="password" autocomplete="off" placeholder="Backup passcode" aria-label="Backup passcode"><button id="restore">Restore</button></div></section>
 </main>

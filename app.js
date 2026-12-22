@@ -3,7 +3,7 @@ const CATS={expense:["Rent","Food","Groceries","Travel","Bills","Shopping","Heal
 const fmt=n=>(n<0?"−":"")+"₹"+Math.abs(n).toLocaleString("en-IN",{maximumFractionDigits:2});
 const pad=n=>String(n).padStart(2,"0");
 const now=new Date(), today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
-let entries=[],budgets={},goals={},dues={},drafts={},key=null,salt=null,ready=false,queue=Promise.resolve();
+let entries=[],budgets={},goals={},dues={},limits={},repeats={},editing=null,drafts={},key=null,salt=null,ready=false,queue=Promise.resolve();
 const STORE="moneytracker.v1",enc=new TextEncoder(),dec=new TextDecoder();
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
@@ -70,6 +70,10 @@ function renderGoals(){
     const have=savedIn(id),pct=Math.max(0,Math.min(100,have/g.target*100));
     const head=el("div",null,"item");head.style.gridTemplateColumns="1fr auto";
     const info=el("div");info.append(el("div",g.name),el("div",`${fmt(have)} of ${fmt(g.target)} (${Math.round(have/g.target*100)}%)`,"mute"));
+    if(g.by){
+      const months=monthNo(g.by)-monthNo(today.slice(0,7))+1,need=g.target-have;
+      info.append(el("div",need<=0?"Target reached":months<1?`Target month passed, ${fmt(need)} short`:`Save ${fmt(Math.ceil(need/months))} a month to reach it by ${g.by}`,"mute"));
+    }
     const del=el("button","✕");del.setAttribute("aria-label","Delete saving");
     del.onclick=()=>{if(have>0){$("status").textContent="Take the money out before deleting this saving.";del.scrollIntoView({block:"center"});del.textContent="Has money"}else if(del.textContent==="✕")del.textContent="Delete?";else removeGoal(id)};
     head.append(info,del);
@@ -92,38 +96,38 @@ function render(){
   $("bal").textContent=fmt(inc-exp-put);$("bal").className="big"+(inc-exp-put<0?" over":"");
   $("fill").style.width=b?Math.min(100,exp/b*100)+"%":"0";$("fill").className=exp>b?"over":"";
   $("left").textContent=b?(exp>b?`Over the ${fmt(b)} budget by ${fmt(exp-b)}`:`${fmt(b-exp)} left of ${fmt(b)}`):"No budget set";
-  const by={};m.filter(e=>e.type==="expense").forEach(e=>by[e.category]=(by[e.category]||0)+Number(e.amount));
-  const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]).flatMap(([c,v])=>{
-    const bar=el("div",null,"bar"),i=el("i");i.style.width=v/exp*100+"%";bar.append(i);
-    return [el("div",`${c} · ${fmt(v)} (${Math.round(v/exp*100)}%)`),bar]});
-  $("cats").replaceChildren(...(rows.length?rows:[el("div","No expenses yet")]));
-  const items=m.map(e=>{
+  renderCats(m,exp);renderDaily(b,inc,exp,put);renderRepeats();renderYear();
+  const q=$("search").value.trim().toLowerCase(),ft=$("ftype").value;
+  const found=(q?[...entries].sort((a,b)=>String(b.date).localeCompare(a.date)||b.at-a.at):m).filter(e=>(!ft||e.type===ft)&&(!q||`${label(e)} ${e.note||""} ${e.amount} ${e.date}`.toLowerCase().includes(q)));
+  const items=found.slice(0,200).map(e=>{
     const row=el("div",null,"item"),left=el("div");
     left.append(el("div",(e.type==="save"?"Saved: ":e.type==="withdraw"?"Withdrawn: ":"")+label(e)+(e.note?" · "+e.note:"")),el("div",e.date,"mute"));
     const del=el("button","✕");del.setAttribute("aria-label","Delete entry");
-    del.onclick=()=>{if(del.textContent==="✕"){del.textContent="Delete?";setTimeout(()=>del.textContent="✕",3000)}else remove(e.id)};
-    row.append(left,el("b",(e.type==="income"||e.type==="withdraw"?"+":"−")+fmt(Number(e.amount)),e.type==="income"?"plus":""),del);
+    del.onclick=()=>{if(del.textContent==="✕"){del.textContent="Delete?";setTimeout(()=>del.textContent="✕",3000)}else if(e.type==="save"&&savedIn(e.goal)<Number(e.amount))$("status").textContent="Delete or edit the withdrawal from this saving first.";else{if(editing===e.id)stopEdit();remove(e.id)}};
+    const ed=el("button","Edit");ed.onclick=()=>startEdit(e);
+    const acts=el("div");acts.style.cssText="display:flex;gap:6px";acts.append(ed,del);
+    row.append(left,el("b",(e.type==="income"||e.type==="withdraw"?"+":"−")+fmt(Number(e.amount)),e.type==="income"?"plus":""),acts);
     return row});
   renderGoals();renderDues();renderChart();
-  $("list").replaceChildren(...(items.length?items:[el("div","Nothing this month")]));
+  $("list").replaceChildren(...(items.length?items:[el("div",q||ft?"No matching entries":"Nothing this month")]));
 }
 
 const b64=u=>{let t="";u=new Uint8Array(u);for(let i=0;i<u.length;i+=8192)t+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(t)};
 const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function derive(pass,s){
   const raw=await crypto.subtle.importKey("raw",enc.encode(pass),"PBKDF2",false,["deriveKey"]);
-  return crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},raw,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt:s,iterations:600000,hash:"SHA-256"},raw,{name:"AES-GCM",length:256},true,["encrypt","decrypt"]);
 }
 async function decrypt(box,k){return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(box.iv)},k,unb64(box.data))))}
 function local(){
   queue=queue.then(async()=>{
     const iv=crypto.getRandomValues(new Uint8Array(12));
-    const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({entries,budgets,goals,dues})));
+    const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({entries,budgets,goals,dues,limits,repeats})));
     localStorage.setItem(STORE,JSON.stringify({salt:b64(salt),iv:b64(iv),data:b64(data)}));
   }).catch(()=>{$("status").textContent="Could not save on this phone. Download a backup now."});
   return queue;
 }
-function load(d){entries=d.entries||[];budgets=d.budgets||{};goals=d.goals||{};dues=d.dues||{}}
+function load(d){entries=d.entries||[];budgets=d.budgets||{};goals=d.goals||{};dues=d.dues||{};limits=d.limits||{};repeats=d.repeats||{}}
 const failed=()=>$("status").textContent="Could not save. Please try again.";
 
 async function save(entry){
@@ -133,26 +137,94 @@ async function remove(id){
   entries=entries.filter(e=>e.id!==id);local();render();
 }
 
+function startEdit(e){
+  editing=e.id;$("type").value=e.type;$("type").disabled=!!e.dueId;fillCats();
+  $("cat").value=isSaving(e.type)?e.goal:e.category;$("cat").disabled=!!e.dueId;
+  $("amt").value=e.amount;$("date").value=e.date;$("note").value=e.note||"";
+  $("repeat").checked=false;$("repeat").disabled=true;$("add").textContent="Save changes";$("cancel").hidden=false;
+  $("form").scrollIntoView({block:"center"});
+}
+function stopEdit(){
+  editing=null;$("type").disabled=$("cat").disabled=$("repeat").disabled=false;fillCats();
+  $("amt").value=$("note").value="";$("date").value=today;$("add").textContent="Add";$("cancel").hidden=true;
+}
+$("cancel").onclick=stopEdit;
 $("form").onsubmit=async ev=>{
   ev.preventDefault();if(!ready)return;
   const amount=Number($("amt").value);if(!(amount>0))return;
-  const entry={id:"e"+Date.now()+Math.random().toString(36).slice(2,6),type:$("type").value,amount,category:$("cat").value,date:$("date").value,note:$("note").value.trim(),at:Date.now()};
+  const old=entries.find(e=>e.id===editing);
+  const entry={...old,id:old?old.id:"e"+Date.now()+Math.random().toString(36).slice(2,6),type:$("type").value,amount,category:$("cat").value,date:$("date").value,note:$("note").value.trim(),at:old?old.at:Date.now()};
+  delete entry.goal;
   if(isSaving(entry.type)){
     entry.goal=entry.category;
     if(!goals[entry.goal]){$("status").textContent="Create a saving first, in My savings.";return}
     entry.category=goals[entry.goal].name;
-    if(entry.type==="withdraw"&&amount>savedIn(entry.goal)){$("status").textContent="That is more than this saving holds.";return}
   }
-  $("status").textContent="";
-  $("month").value=entry.date.slice(0,7);
-  $("amt").value="";$("note").value="";
-  try{await save(entry)}catch(e){failed();$("amt").value=amount;$("note").value=entry.note}
+  // no saving may go below zero after this add or edit
+  const after=[...entries.filter(e=>e.id!==entry.id),entry];
+  if([entry.goal,old?.goal].some(id=>id&&after.filter(e=>e.goal===id).reduce((t,e)=>t+(e.type==="withdraw"?-1:1)*Number(e.amount),0)<0)){$("status").textContent="That would take out more than this saving holds.";return}
+  if(!old&&$("repeat").checked&&(entry.type==="expense"||entry.type==="income")){
+    const id="r"+Date.now();
+    repeats[id]={type:entry.type,amount,category:entry.category,note:entry.note,start:entry.date.slice(0,7)};
+    entry.repId=id;entry.repMonth=entry.date.slice(0,7);
+  }
+  $("status").textContent=old?"Entry updated.":"";
+  $("month").value=entry.date.slice(0,7);$("repeat").checked=false;
+  await save(entry);stopEdit();
+};
+function renderCats(m,exp){
+  const by={};m.filter(e=>e.type==="expense").forEach(e=>by[e.category]=(by[e.category]||0)+Number(e.amount));
+  Object.keys(limits).forEach(c=>by[c]??=0);
+  const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]).flatMap(([c,v])=>{
+    const max=limits[c],pct=max?v/max*100:exp?v/exp*100:0;
+    const bar=el("div",null,"bar"),i=el("i");i.style.width=Math.min(100,pct)+"%";if(max&&v>max)i.className="over";bar.append(i);
+    const text=max?`${c} · ${fmt(v)} of ${fmt(max)} (${Math.round(pct)}%)${v>max?" · over limit":pct>=80?" · ⚠ near limit":""}`:`${c} · ${fmt(v)} (${Math.round(pct)}%)`;
+    return [el("div",text,max&&pct>=80?"over":""),bar]});
+  $("cats").replaceChildren(...(rows.length?rows:[el("div","No expenses yet")]));
+}
+function renderDaily(b,inc,exp,put){
+  const m=$("month").value;if(m!==today.slice(0,7)){$("daily").textContent="";return}
+  const unpaid=Object.entries(dues).filter(([id,d])=>{const i=monthNo(m)-monthNo(d.start);return i>=0&&(!d.months||i<d.months)&&!entries.some(e=>e.dueId===id&&e.dueMonth===m)}).reduce((t,[,d])=>t+d.amount,0);
+  const cash=inc-exp-put, free=(b?(inc?Math.min(b-exp,cash):b-exp):cash)-unpaid;
+  const days=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1;
+  $("daily").textContent=free>0?`You can spend about ${fmt(Math.floor(free/days))} a day for ${days} day${days>1?"s":""}, after unpaid dues.`:(inc||b)?"Nothing left to spend after unpaid dues.":"";
+}
+function renderRepeats(){
+  const m=$("month").value;
+  const rows=Object.entries(repeats).filter(([,x])=>m>=x.start).flatMap(([id,x])=>{
+    const done=entries.find(e=>e.repId===id&&e.repMonth===m);
+    const box=el("div",null,"item");box.style.gridTemplateColumns="1fr auto";
+    const info=el("div");info.append(el("div",`${x.category}${x.note?" · "+x.note:""} (${x.type})`),el("div",done?`Added ${fmt(Number(done.amount))}`:"Not added for this month","mute"));
+    const stop=el("button","✕");stop.setAttribute("aria-label","Stop repeating");
+    stop.onclick=()=>{if(stop.textContent==="✕")stop.textContent="Stop?";else{delete repeats[id];local();render()}};
+    box.append(info,stop);
+    if(done)return [box];
+    const key=id+m,line=el("div",null,"row"),amt=el("input"),add=el("button","Add now");
+    amt.type="number";amt.min="0.01";amt.step="0.01";amt.value=drafts[key]??x.amount;amt.oninput=()=>drafts[key]=amt.value;amt.setAttribute("aria-label","Amount for "+x.category);
+    add.onclick=()=>{const amount=Number(amt.value);if(!(amount>0))return;delete drafts[key];
+      save({id:"r"+id+m,type:x.type,amount,category:x.category,note:x.note,date:m===today.slice(0,7)?today:m+"-01",at:Date.now(),repId:id,repMonth:m})};
+    line.append(amt,add);return [box,line]});
+  $("repeats").replaceChildren(...(rows.length?rows:[el("div","None yet. Tick “Repeat every month” when adding an entry.")]));
+}
+function renderYear(){
+  const y=$("month").value.slice(0,4),es=entries.filter(e=>String(e.date).startsWith(y)),sum=t=>es.filter(e=>e.type===t).reduce((a,e)=>a+Number(e.amount),0);
+  const by={};es.filter(e=>e.type==="expense").forEach(e=>by[e.category]=(by[e.category]||0)+Number(e.amount));
+  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  $("yname").textContent=y;
+  $("year").replaceChildren(el("div","Income: "+fmt(sum("income"))),el("div","Spent: "+fmt(sum("expense"))),el("div","Saved: "+fmt(sum("save")-sum("withdraw"))),el("div",top.length?"Top spending: "+top.map(([c,v])=>`${c} ${fmt(v)}`).join(", "):"No spending yet"));
+}
+$("search").oninput=$("ftype").onchange=()=>render();
+$("lcat").replaceChildren(...CATS.expense.map(c=>el("option",c)));
+$("lform").onsubmit=ev=>{
+  ev.preventDefault();if(!ready)return;const v=Number($("lamt").value);
+  if(v>0)limits[$("lcat").value]=v;else delete limits[$("lcat").value];
+  $("lamt").value="";local();render();
 };
 $("gform").onsubmit=async ev=>{
   ev.preventDefault();if(!ready)return;
   const name=$("gname").value.trim(),target=Number($("gtarget").value);if(!name||!(target>0))return;
   const id="g"+Date.now();
-  try{goals[id]={name,target};local();fillCats();render();$("gname").value="";$("gtarget").value=""}catch(e){failed()}
+  try{goals[id]={name,target,by:$("gdate").value};$("gdate").value="";local();fillCats();render();$("gname").value="";$("gtarget").value=""}catch(e){failed()}
 };
 $("dform").onsubmit=async ev=>{
   ev.preventDefault();if(!ready)return;
@@ -206,9 +278,43 @@ $("lockform").onsubmit=async ev=>{
     key=await derive(pass,salt);
     if(box)load(await decrypt(box,key));else await local();
   }catch(e){$("lockerr").textContent="Wrong passcode.";return}
-  $("pass").value=$("pass2").value="";$("lock").hidden=true;$("app").hidden=false;ready=true;
-  $("month").value=today.slice(0,7);$("date").value=today;fillCats();render();remind();
+  openApp();
 };
+function openApp(){
+  $("pass").value=$("pass2").value="";$("lock").hidden=true;$("app").hidden=false;ready=true;
+  $("month").value=today.slice(0,7);$("date").value=today;fillCats();render();remind();fpState();
+}
+// Fingerprint: the data key is wrapped by a secret that only the phone's passkey returns (WebAuthn PRF)
+const FP="moneytracker.fingerprint",rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const fpRead=()=>{try{return JSON.parse(localStorage.getItem(FP))}catch(e){return null}};
+async function fpSecret(id,prfSalt){
+  const a=await navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:"public-key",id}],userVerification:"required",extensions:{prf:{eval:{first:prfSalt}}}}});
+  const out=a.getClientExtensionResults().prf?.results?.first;
+  if(!out)throw new Error("unsupported");
+  return crypto.subtle.importKey("raw",out,"AES-GCM",false,["encrypt","decrypt"]);
+}
+function fpState(){const on=!!fpRead();$("fpon").textContent=on?"Turn off":"Turn on";$("fpopen").hidden=!on}
+$("fpon").onclick=async()=>{
+  if(fpRead()){localStorage.removeItem(FP);fpState();$("fpmsg").textContent="Turned off. You can also delete the saved passkey in your phone's password manager.";return}
+  try{
+    const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:"Money Tracker"},user:{id:rand(16),name:"Money Tracker",displayName:"Money Tracker"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"preferred"},extensions:{prf:{}}}});
+    if(!c.getClientExtensionResults().prf?.enabled)throw new Error("unsupported");
+    const prfSalt=rand(32),iv=rand(12),wrap=await fpSecret(c.rawId,prfSalt);
+    const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},wrap,await crypto.subtle.exportKey("raw",key));
+    localStorage.setItem(FP,JSON.stringify({id:b64(c.rawId),prfSalt:b64(prfSalt),iv:b64(iv),data:b64(data)}));
+    fpState();$("fpmsg").textContent="Fingerprint unlock is on.";
+  }catch(e){$("fpmsg").textContent="Could not turn it on. Your phone or browser may not support it. Your passcode still works."}
+};
+$("fpopen").onclick=async()=>{
+  $("lockerr").textContent="";
+  try{
+    const f=fpRead(),box=JSON.parse(localStorage.getItem(STORE));
+    const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(f.iv)},await fpSecret(unb64(f.id),unb64(f.prfSalt)),unb64(f.data));
+    key=await crypto.subtle.importKey("raw",raw,"AES-GCM",true,["encrypt","decrypt"]);
+    salt=unb64(box.salt);load(await decrypt(box,key));openApp();
+  }catch(e){key=null;$("lockerr").textContent="Fingerprint did not work. Use your passcode."}
+};
+fpState();
 let hiddenAt=0;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(ready&&Date.now()-hiddenAt>120000)location.reload()});
 navigator.storage?.persist?.();
