@@ -1,16 +1,16 @@
 const $=i=>document.getElementById(i);
 const CATS={expense:["Rent","Food","Groceries","Travel","Bills","Shopping","Health","EMI","Credit card","Other"],income:["Salary","Freelance","Interest","Other"]};
-const fmt=n=>(n<0?"−":"")+"₹"+Math.abs(n).toLocaleString("en-IN",{maximumFractionDigits:2});
+const fmt=n=>hidden?"₹••••":(n<0?"−":"")+"₹"+Math.abs(n).toLocaleString("en-IN",{maximumFractionDigits:2});
 const pad=n=>String(n).padStart(2,"0");
 const now=new Date(), today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
-let entries=[],budgets={},goals={},dues={},limits={},repeats={},editing=null,drafts={},key=null,salt=null,ready=false,queue=Promise.resolve();
+let entries=[],budgets={},goals={},dues={},limits={},repeats={},loans={},custom={expense:[],income:[]},hidden=false,editing=null,drafts={},key=null,salt=null,ready=false,queue=Promise.resolve();
 const STORE="moneytracker.v1",enc=new TextEncoder(),dec=new TextDecoder();
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 const isSaving=t=>t==="save"||t==="withdraw";
 function fillCats(){
   const t=$("type").value,old=$("cat").value;
-  const opts=isSaving(t)?Object.entries(goals).map(([id,g])=>{const o=el("option",g.name);o.value=id;return o}):CATS[t].map(c=>el("option",c));
+  const opts=isSaving(t)?Object.entries(goals).map(([id,g])=>{const o=el("option",g.name);o.value=id;return o}):allCats(t).map(c=>el("option",c));
   if(!opts.length){const o=el("option","Create a saving first");o.value="";opts.push(o)}
   $("cat").replaceChildren(...opts);
   if([...$("cat").options].some(o=>o.value===old))$("cat").value=old;
@@ -44,7 +44,7 @@ async function removeDue(id){
 }
 let picked="";
 function svg(tag,attrs,text){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;return e}
-const short=v=>v>=1e7?+(v/1e7).toFixed(1)+"Cr":v>=1e5?+(v/1e5).toFixed(1)+"L":v>=1e3?+(v/1e3).toFixed(1)+"k":String(Math.round(v));
+const short=v=>hidden?"••":v>=1e7?+(v/1e7).toFixed(1)+"Cr":v>=1e5?+(v/1e5).toFixed(1)+"L":v>=1e3?+(v/1e3).toFixed(1)+"k":String(Math.round(v));
 function renderChart(){
   const sel=$("month").value,[y,mo]=sel.split("-").map(Number);
   const data=[5,4,3,2,1,0].map(k=>{const x=new Date(y,mo-1-k,1),m=`${x.getFullYear()}-${pad(x.getMonth()+1)}`,
@@ -65,6 +65,7 @@ function renderChart(){
   const row=(cells,tag)=>{const tr=el("tr");tr.append(...cells.map(c=>el(tag,c)));return tr};
   $("table").replaceChildren(row(["Month","Income","Spent","Saved"],"th"),...data.map(d=>row([d.name,...d.v.map(fmt)],"td")));
 }
+const allCats=t=>[...CATS[t],...(custom[t]||[])];
 function renderGoals(){
   const rows=Object.entries(goals).flatMap(([id,g])=>{
     const have=savedIn(id),pct=Math.max(0,Math.min(100,have/g.target*100));
@@ -96,12 +97,12 @@ function render(){
   $("bal").textContent=fmt(inc-exp-put);$("bal").className="big"+(inc-exp-put<0?" over":"");
   $("fill").style.width=b?Math.min(100,exp/b*100)+"%":"0";$("fill").className=exp>b?"over":"";
   $("left").textContent=b?(exp>b?`Over the ${fmt(b)} budget by ${fmt(exp-b)}`:`${fmt(b-exp)} left of ${fmt(b)}`):"No budget set";
-  renderCats(m,exp);renderDaily(b,inc,exp,put);renderRepeats();renderYear();
+  renderCats(m,exp);renderDaily(b,inc,exp,put);renderRepeats();renderYear();renderMethods(m);renderLoans();renderReport();renderCustom();
   const q=$("search").value.trim().toLowerCase(),ft=$("ftype").value;
-  const found=(q?[...entries].sort((a,b)=>String(b.date).localeCompare(a.date)||b.at-a.at):m).filter(e=>(!ft||e.type===ft)&&(!q||`${label(e)} ${e.note||""} ${e.amount} ${e.date}`.toLowerCase().includes(q)));
+  const found=(q?[...entries].sort((a,b)=>String(b.date).localeCompare(a.date)||b.at-a.at):m).filter(e=>(!ft||e.type===ft)&&(!q||`${label(e)} ${e.note||""} ${e.amount} ${e.date} ${e.pay||""}`.toLowerCase().includes(q)));
   const items=found.slice(0,200).map(e=>{
     const row=el("div",null,"item"),left=el("div");
-    left.append(el("div",(e.type==="save"?"Saved: ":e.type==="withdraw"?"Withdrawn: ":"")+label(e)+(e.note?" · "+e.note:"")),el("div",e.date,"mute"));
+    left.append(el("div",(e.type==="save"?"Saved: ":e.type==="withdraw"?"Withdrawn: ":"")+label(e)+(e.note?" · "+e.note:"")),el("div",e.date+(e.pay?" · "+e.pay:""),"mute"));
     const del=el("button","✕");del.setAttribute("aria-label","Delete entry");
     del.onclick=()=>{if(del.textContent==="✕"){del.textContent="Delete?";setTimeout(()=>del.textContent="✕",3000)}else if(e.type==="save"&&savedIn(e.goal)<Number(e.amount))$("status").textContent="Delete or edit the withdrawal from this saving first.";else{if(editing===e.id)stopEdit();remove(e.id)}};
     const ed=el("button","Edit");ed.onclick=()=>startEdit(e);
@@ -122,12 +123,12 @@ async function decrypt(box,k){return JSON.parse(dec.decode(await crypto.subtle.d
 function local(){
   queue=queue.then(async()=>{
     const iv=crypto.getRandomValues(new Uint8Array(12));
-    const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({entries,budgets,goals,dues,limits,repeats})));
+    const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify({entries,budgets,goals,dues,limits,repeats,loans,custom})));
     localStorage.setItem(STORE,JSON.stringify({salt:b64(salt),iv:b64(iv),data:b64(data)}));
   }).catch(()=>{$("status").textContent="Could not save on this phone. Download a backup now."});
   return queue;
 }
-function load(d){entries=d.entries||[];budgets=d.budgets||{};goals=d.goals||{};dues=d.dues||{};limits=d.limits||{};repeats=d.repeats||{}}
+function load(d){entries=d.entries||[];budgets=d.budgets||{};goals=d.goals||{};dues=d.dues||{};limits=d.limits||{};repeats=d.repeats||{};loans=d.loans||{};custom={expense:[],income:[],...d.custom}}
 const failed=()=>$("status").textContent="Could not save. Please try again.";
 
 async function save(entry){
@@ -139,13 +140,16 @@ async function remove(id){
 
 function startEdit(e){
   editing=e.id;$("type").value=e.type;$("type").disabled=!!e.dueId;fillCats();
-  $("cat").value=isSaving(e.type)?e.goal:e.category;$("cat").disabled=!!e.dueId;
+  const want=isSaving(e.type)?e.goal:e.category;
+  if(!isSaving(e.type)&&![...$("cat").options].some(o=>o.value===want))$("cat").append(el("option",want));
+  $("cat").value=want;$("cat").disabled=!!e.dueId;
   $("amt").value=e.amount;$("date").value=e.date;$("note").value=e.note||"";
+  $("pay").value=e.pay||"UPI";$("share").value=$("friend").value="";$("share").disabled=$("friend").disabled=true;
   $("repeat").checked=false;$("repeat").disabled=true;$("add").textContent="Save changes";$("cancel").hidden=false;
   $("form").scrollIntoView({block:"center"});
 }
 function stopEdit(){
-  editing=null;$("type").disabled=$("cat").disabled=$("repeat").disabled=false;fillCats();
+  editing=null;$("type").disabled=$("cat").disabled=$("repeat").disabled=$("share").disabled=$("friend").disabled=false;fillCats();
   $("amt").value=$("note").value="";$("date").value=today;$("add").textContent="Add";$("cancel").hidden=true;
 }
 $("cancel").onclick=stopEdit;
@@ -153,7 +157,12 @@ $("form").onsubmit=async ev=>{
   ev.preventDefault();if(!ready)return;
   const amount=Number($("amt").value);if(!(amount>0))return;
   const old=entries.find(e=>e.id===editing);
-  const entry={...old,id:old?old.id:"e"+Date.now()+Math.random().toString(36).slice(2,6),type:$("type").value,amount,category:$("cat").value,date:$("date").value,note:$("note").value.trim(),at:old?old.at:Date.now()};
+  const entry={...old,id:old?old.id:"e"+Date.now()+Math.random().toString(36).slice(2,6),type:$("type").value,amount,category:$("cat").value,date:$("date").value,note:$("note").value.trim(),at:old?old.at:Date.now(),pay:$("pay").value};
+  const share=old?0:Number($("share").value)||0,friend=$("friend").value.trim();
+  if(share){
+    if(entry.type!=="expense"||share<0||share>=amount||!friend){$("status").textContent="For a split: choose Expense, give a name, and keep the share below the total.";return}
+    entry.amount=Math.round((amount-share)*100)/100;entry.note=[entry.note,"split with "+friend].filter(Boolean).join(", ");
+  }
   delete entry.goal;
   if(isSaving(entry.type)){
     entry.goal=entry.category;
@@ -165,11 +174,13 @@ $("form").onsubmit=async ev=>{
   if([entry.goal,old?.goal].some(id=>id&&after.filter(e=>e.goal===id).reduce((t,e)=>t+(e.type==="withdraw"?-1:1)*Number(e.amount),0)<0)){$("status").textContent="That would take out more than this saving holds.";return}
   if(!old&&$("repeat").checked&&(entry.type==="expense"||entry.type==="income")){
     const id="r"+Date.now();
-    repeats[id]={type:entry.type,amount,category:entry.category,note:entry.note,start:entry.date.slice(0,7)};
+    repeats[id]={type:entry.type,amount:entry.amount,category:entry.category,note:entry.note,start:entry.date.slice(0,7)};
     entry.repId=id;entry.repMonth=entry.date.slice(0,7);
   }
   $("status").textContent=old?"Entry updated.":"";
   $("month").value=entry.date.slice(0,7);$("repeat").checked=false;
+  if(share)loans["l"+Date.now()]={dir:"lent",name:friend,amount:share,paid:0,date:entry.date};
+  $("share").value=$("friend").value="";
   await save(entry);stopEdit();
 };
 function renderCats(m,exp){
@@ -214,7 +225,85 @@ function renderYear(){
   $("year").replaceChildren(el("div","Income: "+fmt(sum("income"))),el("div","Spent: "+fmt(sum("expense"))),el("div","Saved: "+fmt(sum("save")-sum("withdraw"))),el("div",top.length?"Top spending: "+top.map(([c,v])=>`${c} ${fmt(v)}`).join(", "):"No spending yet"));
 }
 $("search").oninput=$("ftype").onchange=()=>render();
-$("lcat").replaceChildren(...CATS.expense.map(c=>el("option",c)));
+
+function renderCustom(){
+  const old=$("lcat").value;$("lcat").replaceChildren(...allCats("expense").map(c=>el("option",c)));if(allCats("expense").includes(old))$("lcat").value=old;
+  const rows=["expense","income"].flatMap(t=>custom[t].map(c=>{
+    const row=el("div",null,"item");row.style.gridTemplateColumns="1fr auto";
+    const del=el("button","✕");del.setAttribute("aria-label","Remove category "+c);
+    del.onclick=()=>{if(del.textContent==="✕")del.textContent="Remove?";else{custom[t]=custom[t].filter(x=>x!==c);if(t==="expense")delete limits[c];local();fillCats();render()}};
+    row.append(el("div",`${c} (${t})`),del);return row}));
+  $("customs").replaceChildren(...rows);
+}
+$("cform").onsubmit=ev=>{
+  ev.preventDefault();if(!ready)return;const t=$("ctype").value,n=$("cname").value.trim();if(!n)return;
+  if(allCats(t).some(c=>c.toLowerCase()===n.toLowerCase())){$("status").textContent="That category already exists.";return}
+  custom[t].push(n);$("cname").value="";local();fillCats();render();
+};
+function renderMethods(m){
+  const by={};m.filter(e=>e.type==="expense").forEach(e=>{const k=e.pay||"Not set";by[k]=(by[k]||0)+Number(e.amount)});
+  const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>el("div",`${k}: ${fmt(v)}`));
+  $("methods").replaceChildren(...(rows.length?rows:[el("div","No expenses this month")]));
+}
+function renderLoans(){
+  const total={lent:0,borrowed:0};
+  const rows=Object.entries(loans).sort((a,b)=>(a[1].paid>=a[1].amount)-(b[1].paid>=b[1].amount)).flatMap(([id,l])=>{
+    const left=Math.round((l.amount-l.paid)*100)/100;total[l.dir]+=Math.max(0,left);
+    const box=el("div",null,"item");box.style.gridTemplateColumns="1fr auto";
+    const info=el("div");info.append(el("div",l.dir==="lent"?`${l.name} owes you`:`You owe ${l.name}`),el("div",(left>0?`${fmt(left)} of ${fmt(l.amount)} left`:`Settled, ${fmt(l.amount)}`)+` · ${l.date}`,"mute"));
+    const del=el("button","✕");del.setAttribute("aria-label","Delete record");
+    del.onclick=()=>{if(del.textContent==="✕")del.textContent="Delete?";else{delete loans[id];local();render()}};
+    box.append(info,del);if(left<=0)return [box];
+    const line=el("div",null,"row"),amt=el("input"),b=el("button","Paid back");
+    amt.type="number";amt.min="0.01";amt.step="0.01";amt.value=drafts[id]??left;amt.oninput=()=>drafts[id]=amt.value;amt.setAttribute("aria-label","Amount paid back");
+    b.onclick=()=>{const v=Number(amt.value);if(!(v>0))return;l.paid=Math.min(l.amount,l.paid+v);delete drafts[id];local();render()};
+    line.append(amt,b);return [box,line]});
+  $("owed").textContent=`Owed to you: ${fmt(total.lent)} · You owe: ${fmt(total.borrowed)}`;
+  $("loans").replaceChildren(...(rows.length?rows:[el("div","Nothing recorded")]));
+}
+$("loanform").onsubmit=ev=>{
+  ev.preventDefault();if(!ready)return;const name=$("lname").value.trim(),amount=Number($("lmoney").value);if(!name||!(amount>0))return;
+  loans["l"+Date.now()]={dir:$("ldir").value,name,amount,paid:0,date:today};$("lname").value=$("lmoney").value="";local();render();
+};
+function reportLines(money){
+  const m=$("month").value,[y,n]=m.split("-").map(Number),x=new Date(y,n-2,1),prev=`${x.getFullYear()}-${pad(x.getMonth()+1)}`;
+  const get=k=>entries.filter(e=>String(e.date).startsWith(k)),sum=(es,t)=>es.filter(e=>e.type===t).reduce((a,e)=>a+Number(e.amount),0);
+  const a=get(m),b=get(prev),vs=(p,q)=>p===q?"same as last month":`${p>q?"up":"down"} ${money(Math.abs(p-q))} from last month`;
+  const line=(name,p,q)=>`${name}: ${money(p)} (${vs(p,q)})`;
+  const cats=[...new Set([...a,...b].filter(e=>e.type==="expense").map(e=>e.category))];
+  const of=(es,c)=>sum(es.filter(e=>e.category===c),"expense");
+  return [line("Income",sum(a,"income"),sum(b,"income")),line("Spent",sum(a,"expense"),sum(b,"expense")),line("Saved",sum(a,"save")-sum(a,"withdraw"),sum(b,"save")-sum(b,"withdraw")),...cats.sort((p,q)=>of(a,q)-of(a,p)).map(c=>line(c,of(a,c),of(b,c)))];
+}
+function renderReport(){$("report").replaceChildren(...reportLines(fmt).map(t=>el("div",t)))}
+// A small text-only PDF, built here so nothing leaves the phone. Standard PDF fonts have no rupee sign.
+function makePdf(lines){
+  const clean=t=>t.replace(/[^\x20-\x7e]/g,"?").replace(/([\\()])/g,"\\$1");
+  const pages=[];for(let i=0;i<lines.length;i+=45)pages.push(lines.slice(i,i+45));
+  const objs=["<</Type/Catalog/Pages 2 0 R>>",`<</Type/Pages/Kids[${pages.map((_,i)=>4+i*2+" 0 R").join(" ")}]/Count ${pages.length}>>`,"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  pages.forEach((p,i)=>{const body="BT /F1 11 Tf 16 TL 50 790 Td "+p.map(t=>`(${clean(t)}) Tj T*`).join(" ")+" ET";
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5+i*2} 0 R>>`,`<</Length ${body.length}>>\nstream\n${body}\nendstream`)});
+  let out="%PDF-1.4\n";const at=objs.map((o,i)=>{const p=out.length;out+=`${i+1} 0 obj\n${o}\nendobj\n`;return p});
+  const x=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+at.map(p=>String(p).padStart(10,"0")+" 00000 n \n").join("");
+  return out+`trailer\n<</Size ${objs.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+}
+$("pdf").onclick=()=>{
+  const money=v=>(v<0?"-":"")+"Rs "+Math.abs(v).toLocaleString("en-IN",{maximumFractionDigits:2});
+  download(`money-report-${$("month").value}.pdf`,makePdf([`Money report ${$("month").value}`,"",...reportLines(money)]),"application/pdf");
+};
+function setHidden(v){hidden=v;document.body.classList.toggle("hide",v);$("hide").textContent=v?"Show amounts":"Hide amounts";localStorage.setItem("moneytracker.hide",v?"1":"")}
+$("hide").onclick=()=>{setHidden(!hidden);render()};
+setHidden(!!localStorage.getItem("moneytracker.hide"));
+$("pform").onsubmit=async ev=>{
+  ev.preventDefault();if(!ready)return;const msg=$("pmsg"),next=$("pnew").value;
+  if(next.length<6||next!==$("pnew2").value){msg.textContent="New passcode needs 6 or more characters, typed the same twice.";return}
+  msg.textContent="Changing…";
+  try{const box=JSON.parse(localStorage.getItem(STORE));await decrypt(box,await derive($("pold").value,unb64(box.salt)))}catch(e){msg.textContent="Current passcode is wrong.";return}
+  await queue;const oldKey=key,oldSalt=salt,newSalt=crypto.getRandomValues(new Uint8Array(16)),newKey=await derive(next,newSalt);
+  const before=localStorage.getItem(STORE);key=newKey;salt=newSalt;await local();
+  if(localStorage.getItem(STORE)===before){key=oldKey;salt=oldSalt;msg.textContent="Could not change it. Your old passcode still works.";return}
+  localStorage.removeItem(FP);fpState();$("pform").reset();
+  msg.textContent="Passcode changed. Download a new backup; old backups still need the old passcode. Turn fingerprint on again if you use it.";
+};
 $("lform").onsubmit=ev=>{
   ev.preventDefault();if(!ready)return;const v=Number($("lamt").value);
   if(v>0)limits[$("lcat").value]=v;else delete limits[$("lcat").value];
@@ -248,7 +337,7 @@ function download(name,text,type){
 }
 $("csv").onclick=()=>{
   const q=v=>{let t=String(v??"");if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
-  download(`money-${$("month").value}.csv`,["Date,Type,Category,Amount,Note",...inMonth().map(e=>[e.date,e.type,label(e),e.amount,e.note].map(q).join(","))].join("\n"),"text/csv");
+  download(`money-${$("month").value}.csv`,["Date,Type,Category,Amount,Note,Paid by",...inMonth().map(e=>[e.date,e.type,label(e),e.amount,e.note,e.pay].map(q).join(","))].join("\n"),"text/csv");
 };
 $("backup").onclick=async()=>{await local();download(`money-backup-${today}.json`,localStorage.getItem(STORE),"application/json");localStorage.setItem(LAST,Date.now());$("remind")?.remove()};
 const LAST="moneytracker.lastbackup";
@@ -281,6 +370,7 @@ $("lockform").onsubmit=async ev=>{
   openApp();
 };
 function openApp(){
+  active=Date.now();
   $("pass").value=$("pass2").value="";$("lock").hidden=true;$("app").hidden=false;ready=true;
   $("month").value=today.slice(0,7);$("date").value=today;fillCats();render();remind();fpState();
 }
@@ -315,7 +405,13 @@ $("fpopen").onclick=async()=>{
   }catch(e){key=null;$("lockerr").textContent="Fingerprint did not work. Use your passcode."}
 };
 fpState();
-let hiddenAt=0;
-document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(ready&&Date.now()-hiddenAt>120000)location.reload()});
+const LOCK="moneytracker.lockafter";let active=Date.now();
+const limitMs=()=>(Number(localStorage.getItem(LOCK))||120)*1000;
+$("lockafter").value=String(limitMs()/1000);$("lockafter").onchange=()=>localStorage.setItem(LOCK,$("lockafter").value);
+const check=()=>{if(ready&&Date.now()-active>limitMs())location.reload()};
+const touch=()=>{check();active=Date.now()};
+["pointerdown","keydown","input","scroll"].forEach(t=>addEventListener(t,touch,{passive:true,capture:true}));
+document.addEventListener("visibilitychange",()=>{if(document.hidden)active=Date.now();else check()});
+setInterval(check,5000);
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register("sw.js");

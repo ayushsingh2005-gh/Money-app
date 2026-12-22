@@ -26,6 +26,8 @@ button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:v
 <main id="app" hidden>
 <style>.nav{display:grid;grid-template-columns:48px 1fr 48px;gap:8px;margin-bottom:12px}</style>
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><input type="month" id="month" aria-label="Month"><button id="next" aria-label="Next month">›</button></div>
+<button id="hide" style="margin-bottom:8px">Hide amounts</button>
+<style>body.hide #chart{filter:blur(7px)}body.hide input[type=number]{-webkit-text-security:disc}</style>
 <div class="mute" id="status" role="status"></div>
 
 <style>.big{font-size:32px;font-weight:700}.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:var(--acc)}.over{color:var(--bad)}.bar i.over{background:var(--bad)}</style>
@@ -54,11 +56,20 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
 <form id="form">
 <div class="row"><select id="type" aria-label="Type"><option value="expense">Expense</option><option value="income">Income</option><option value="save">Add to savings</option><option value="withdraw">Take from savings</option></select><input id="amt" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Amount ₹" required></div>
 <div class="row"><select id="cat" aria-label="Category"></select><input id="date" type="date" aria-label="Date" required></div>
+<div class="row"><select id="pay" aria-label="Payment method"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select><input id="share" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Friend's share ₹" aria-label="Friend's share"></div>
+<input id="friend" placeholder="Friend's name (for a split)" maxlength="40" aria-label="Friend's name" style="margin-bottom:8px">
 <label class="mute" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="repeat" type="checkbox" style="width:auto">Repeat every month (salary, rent)</label>
 <div class="row"><input id="note" placeholder="Note (optional)" maxlength="80"><button class="pri" id="add">Add</button></div>
 <button type="button" id="cancel" hidden>Cancel editing</button>
 </form>
 </section>
+
+<section><h2>Paid by</h2><div id="methods" class="mute"></div></section>
+
+<section><h2>Lent and borrowed</h2><div class="mute" id="owed"></div><div id="loans" class="mute">Nothing recorded</div>
+<form id="loanform"><div class="row" style="margin-top:10px"><select id="ldir" aria-label="Direction"><option value="lent">I lent</option><option value="borrowed">I borrowed</option></select><input id="lname" placeholder="Person" maxlength="40" aria-label="Person" required></div>
+<div class="row"><input id="lmoney" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Amount ₹" aria-label="Amount lent or borrowed" required><button>Add</button></div></form>
+<div class="mute">Tracked separately; it does not change your balance.</div></section>
 
 <section><h2>Monthly repeats</h2><div id="repeats" class="mute">None yet</div></section>
 
@@ -73,11 +84,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
 <div class="mute">To put money in, choose “Add to savings” in Add entry.</div></section>
 
 <style>.item{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.item button{width:auto;padding:4px 10px}.plus{color:var(--acc)}</style>
+<section><h2>Month report</h2><div id="report" class="mute"></div><button id="pdf" style="margin-top:8px">Save report as PDF</button></section>
+
 <section><h2>Year <span id="yname"></span></h2><div id="year" class="mute"></div></section>
 
 <section><h2>Entries</h2><div class="row"><input id="search" type="search" placeholder="Search all months" aria-label="Search entries"><select id="ftype" aria-label="Filter by type"><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="save">Saved</option><option value="withdraw">Withdrawn</option></select></div><div id="list" class="mute">Nothing this month</div></section>
 <button id="csv">Download month as CSV</button>
-<section style="margin-top:12px"><h2>Fingerprint unlock</h2><button id="fpon">Turn on</button><div class="mute" id="fpmsg">Uses your phone's screen lock. Your passcode still works.</div></section>
+<section style="margin-top:12px"><h2>My categories</h2><form id="cform"><div class="row"><select id="ctype" aria-label="Category type"><option value="expense">Expense</option><option value="income">Income</option></select><input id="cname" placeholder="e.g. Petrol" maxlength="30" aria-label="New category" required></div><button>Add category</button></form><div id="customs" class="mute"></div></section>
+<section><h2>Security</h2><label class="mute">Lock after<select id="lockafter" style="margin:4px 0 10px"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></label>
+<form id="pform"><input id="pold" type="password" autocomplete="off" placeholder="Current passcode" aria-label="Current passcode" required style="margin-bottom:8px"><input id="pnew" type="password" autocomplete="off" placeholder="New passcode (6+ characters)" aria-label="New passcode" required style="margin-bottom:8px"><input id="pnew2" type="password" autocomplete="off" placeholder="Repeat new passcode" aria-label="Repeat new passcode" required style="margin-bottom:8px"><button>Change passcode</button></form><div class="mute" id="pmsg" role="status"></div></section>
+<section><h2>Fingerprint unlock</h2><button id="fpon">Turn on</button><div class="mute" id="fpmsg">Uses your phone's screen lock. Your passcode still works.</div></section>
 <section><h2>Backup</h2><button id="backup">Download encrypted backup</button>
 <div class="mute" style="margin:10px 0 6px">Restoring replaces what is in the app now.</div>
 <input id="rfile" type="file" accept=".json" aria-label="Backup file" style="margin-bottom:8px"><div class="row"><input id="rpass" type="password" autocomplete="off" placeholder="Backup passcode" aria-label="Backup passcode"><button id="restore">Restore</button></div></section>
