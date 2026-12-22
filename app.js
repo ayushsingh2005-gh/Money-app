@@ -178,7 +178,16 @@ $("csv").onclick=()=>{
   const q=v=>{let t=String(v??"");if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
   download(`money-${$("month").value}.csv`,["Date,Type,Category,Amount,Note",...inMonth().map(e=>[e.date,e.type,label(e),e.amount,e.note].map(q).join(","))].join("\n"),"text/csv");
 };
-$("backup").onclick=async()=>{await local();download(`money-backup-${today}.json`,localStorage.getItem(STORE),"application/json")};
+$("backup").onclick=async()=>{await local();download(`money-backup-${today}.json`,localStorage.getItem(STORE),"application/json");localStorage.setItem(LAST,Date.now());$("remind")?.remove()};
+const LAST="moneytracker.lastbackup";
+function remind(){
+  if(!localStorage.getItem(LAST))localStorage.setItem(LAST,Date.now());
+  if(Date.now()-Number(localStorage.getItem(LAST))<7*864e5||$("remind"))return;
+  const box=el("section");box.id="remind";
+  const btn=el("button","Back up now","pri");btn.onclick=()=>$("backup").click();
+  box.append(el("div","It has been 7 days or more since your last backup."),btn);
+  $("app").prepend(box);
+}
 $("restore").onclick=async()=>{
   const f=$("rfile").files[0],pass=$("rpass").value;
   if(!f||!pass){$("status").textContent="Choose a backup file and enter its passcode.";return}
@@ -198,7 +207,7 @@ $("lockform").onsubmit=async ev=>{
     if(box)load(await decrypt(box,key));else await local();
   }catch(e){$("lockerr").textContent="Wrong passcode.";return}
   $("pass").value=$("pass2").value="";$("lock").hidden=true;$("app").hidden=false;ready=true;
-  $("month").value=today.slice(0,7);$("date").value=today;fillCats();render();
+  $("month").value=today.slice(0,7);$("date").value=today;fillCats();render();remind();
 };
 let hiddenAt=0;
 document.addEventListener("visibilitychange",()=>{if(document.hidden)hiddenAt=Date.now();else if(ready&&Date.now()-hiddenAt>120000)location.reload()});
