@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#146c50">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monthly Money Tracker</title>
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--ink:#18211d;--mute:#64706a;--line:#dde2de;--acc:#146c50;--bad:#b3362b}
+@media (prefers-color-scheme:dark){:root{--bg:#111513;--card:#1a201d;--ink:#e8eeea;--mute:#96a29c;--line:#2c3531;--acc:#4cc29a;--bad:#f08176}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 10px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;min-width:0}
+button{cursor:pointer}.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.mute{color:var(--mute);font-size:13px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="lock"><style>[hidden]{display:none!important}</style><section><h2>Money Tracker</h2><div class="mute" id="lockmsg">Enter your passcode.</div>
+<form id="lockform"><input id="pass" type="password" autocomplete="off" aria-label="Passcode" placeholder="Passcode" required style="margin:8px 0"><input id="pass2" type="password" autocomplete="off" aria-label="Repeat passcode" placeholder="Repeat passcode" hidden style="margin-bottom:8px"><button class="pri">Open</button></form><div class="over" id="lockerr" role="alert"></div></section></main>
+<main id="app" hidden>
+<style>.nav{display:grid;grid-template-columns:48px 1fr 48px;gap:8px;margin-bottom:12px}</style>
+<div class="nav"><button id="prev" aria-label="Previous month">‹</button><input type="month" id="month" aria-label="Month"><button id="next" aria-label="Next month">›</button></div>
+<div class="mute" id="status" role="status"></div>
+
+<style>.big{font-size:32px;font-weight:700}.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:var(--acc)}.over{color:var(--bad)}.bar i.over{background:var(--bad)}</style>
+<section>
+<div class="mute">Balance this month</div><div class="big" id="bal">₹0</div>
+<div class="row"><div><div class="mute">Income</div><b id="inc">₹0</b></div><div><div class="mute">Spent</div><b id="exp">₹0</b></div></div>
+<div class="mute" id="aside"></div>
+<div class="bar"><i id="fill" style="width:0"></i></div><div class="mute" id="left">No budget set</div>
+<div class="row" style="margin:10px 0 0"><input id="budget" type="number" min="0" inputmode="decimal" placeholder="Monthly budget ₹" aria-label="Monthly budget"><button id="setb">Save budget</button></div>
+</section>
+
+<style>:root{--s1:#2a78d6;--s2:#1baf7a;--s3:#eda100}@media (prefers-color-scheme:dark){:root{--s1:#3987e5;--s2:#199e70;--s3:#c98500}}
+.legend{display:flex;gap:14px;font-size:13px;margin-bottom:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+#chart svg{width:100%;height:auto;display:block}#chart text{fill:var(--mute);font-size:11px}#chart .hit{fill:transparent;cursor:pointer}#chart .sel{fill:var(--line);opacity:.45}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;padding:4px 0;border-top:1px solid var(--line)}td:first-child,th:first-child{text-align:left}</style>
+<section><h2>Last 6 months</h2>
+<div class="legend"><span><i style="background:var(--s1)"></i>Income</span><span><i style="background:var(--s2)"></i>Spent</span><span><i style="background:var(--s3)"></i>Saved</span></div>
+<div id="chart"></div><div class="mute" id="readout" aria-live="polite"></div>
+<details><summary class="mute">Show as table</summary><table id="table"></table></details></section>
+
+<section><h2>Spending by category</h2><div id="cats" class="mute">No expenses yet</div></section>
+
+<section>
+<h2>Add entry</h2>
+<form id="form">
+<div class="row"><select id="type" aria-label="Type"><option value="expense">Expense</option><option value="income">Income</option><option value="save">Add to savings</option><option value="withdraw">Take from savings</option></select><input id="amt" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Amount ₹" required></div>
+<div class="row"><select id="cat" aria-label="Category"></select><input id="date" type="date" aria-label="Date" required></div>
+<div class="row"><input id="note" placeholder="Note (optional)" maxlength="80"><button class="pri" id="add">Add</button></div>
+</form>
+</section>
+
+<section><h2>Credit card, EMI and bills</h2><div class="mute" id="pending"></div><div id="dues" class="mute">Nothing due this month</div>
+<form id="dform"><div class="row" style="margin-top:10px"><select id="dkind" aria-label="Kind"><option>Credit card</option><option>EMI</option><option>Bills</option></select><input id="dname" placeholder="Name (e.g. HDFC card)" maxlength="40" aria-label="Name" required></div>
+<div class="row"><input id="damt" type="number" min="1" step="0.01" inputmode="decimal" placeholder="Amount ₹" aria-label="Due amount" required><input id="dday" type="number" min="1" max="31" inputmode="numeric" placeholder="Due day (1–31)" aria-label="Due day" required></div>
+<div class="row"><input id="dmonths" type="number" min="1" inputmode="numeric" placeholder="EMI months left" aria-label="EMI months left, optional"><button>Add due</button></div></form>
+<div class="mute">Starts from the month shown above and repeats monthly. Leave months empty if it has no end.</div></section>
+
+<section><h2>My savings</h2><div id="goals" class="mute">No savings goal yet</div>
+<form id="gform"><div class="row" style="margin-top:10px"><input id="gname" placeholder="Saving for (e.g. Bike)" maxlength="40" aria-label="Goal name" required><input id="gtarget" type="number" min="1" inputmode="decimal" placeholder="Target ₹" aria-label="Target amount" required></div><button>Create saving</button></form>
+<div class="mute">To put money in, choose “Add to savings” in Add entry.</div></section>
+
+<style>.item{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.item button{width:auto;padding:4px 10px}.plus{color:var(--acc)}</style>
+<section><h2>Entries</h2><div id="list" class="mute">Nothing this month</div></section>
+<button id="csv">Download month as CSV</button>
+<section style="margin-top:12px"><h2>Backup</h2><button id="backup">Download encrypted backup</button>
+<div class="mute" style="margin:10px 0 6px">Restoring replaces what is in the app now.</div>
+<input id="rfile" type="file" accept=".json" aria-label="Backup file" style="margin-bottom:8px"><div class="row"><input id="rpass" type="password" autocomplete="off" placeholder="Backup passcode" aria-label="Backup passcode"><button id="restore">Restore</button></div></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
